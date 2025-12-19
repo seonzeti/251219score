@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IR Investment Counter (Sound Ver.)</title>
+    <style>
+        /* 스타일은 이전과 동일하되 가독성을 위해 유지 */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+            color: #fff;
+            font-family: 'Impact', 'Arial Black', sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            cursor: none; /* 발표 중 마우스 커서 숨김 (필요시 제거) */
+        }
+
+        /* 컨트롤 패널에 마우스 올리면 커서 보임 */
+        .control-panel:hover, body.show-cursor {
+            cursor: default;
+        }
+
+        .background-glow {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80vw;
+            height: 80vh;
+            background: radial-gradient(circle, rgba(30, 30, 30, 1) 0%, rgba(0, 0, 0, 1) 70%);
+            z-index: -1;
+        }
+
+        .title {
+            font-size: 2.5rem;
+            color: #666;
+            margin-bottom: 30px;
+            letter-spacing: 8px;
+            text-transform: uppercase;
+        }
+
+        .counter-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: baseline;
+        }
+
+        #counter {
+            font-size: 13rem;
+            font-weight: bold;
+            /* 골드 메탈 그라데이션 강화 */
+            background: linear-gradient(to bottom, #fff8db 0%, #f6c866 40%, #d89b1c 60%, #9e6f08 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 20px rgba(216, 155, 28, 0.5));
+            letter-spacing: -6px;
+            font-variant-numeric: tabular-nums;
+            line-height: 1;
+        }
+
+        .unit {
+            font-size: 4rem;
+            margin-left: 20px;
+            color: #aaa;
+            font-weight: lighter;
+            transform: translateY(-20px);
+        }
+
+        /* 컨트롤 패널 */
+        .control-panel {
+            position: fixed;
+            bottom: 30px;
+            background: rgba(20, 20, 20, 0.95);
+            padding: 20px 30px;
+            border-radius: 60px;
+            display: flex;
+            gap: 15px;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            border: 1px solid #333;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+            z-index: 100;
+        }
+
+        .control-panel.hidden {
+            bottom: -100px;
+            opacity: 0;
+        }
+
+        input[type="text"] {
+            background: #111;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 12px 20px;
+            font-size: 1.5rem;
+            border-radius: 10px;
+            width: 300px;
+            text-align: right;
+            outline: none;
+            font-family: 'Arial', sans-serif;
+        }
+
+        input[type="text"]:focus {
+            border-color: #d89b1c;
+            box-shadow: 0 0 10px rgba(216, 155, 28, 0.3);
+        }
+
+        button {
+            background: linear-gradient(to bottom, #f6c866, #d89b1c);
+            color: #000;
+            border: none;
+            padding: 0 30px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #9e6f08;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        button:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #9e6f08;
+        }
+
+        .guide-text {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            font-family: sans-serif;
+            font-size: 0.8rem;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="background-glow"></div>
+
+    <div class="display-container">
+        <div class="title">Total Funding</div>
+        <div class="counter-wrapper">
+            <div id="counter">0</div>
+            <div class="unit">KRW</div>
+        </div>
+    </div>
+
+    <div class="control-panel" id="controlPanel">
+        <input type="text" id="targetNumber" placeholder="투자금 입력" onkeyup="formatInput(this)" autocomplete="off">
+        <button onclick="initAudioAndStart()">INVEST</button>
+    </div>
+    
+    <div class="guide-text">Press 'H' to toggle UI</div>
+
+    <script>
+        let currentDisplayValue = 0;
+        const counterElement = document.getElementById('counter');
+        const controlPanel = document.getElementById('controlPanel');
+        const inputField = document.getElementById('targetNumber');
+        
+        // 오디오 컨텍스트 변수
+        let audioCtx;
+        let isMuted = false;
+
+        // 콤마 포맷팅
+        function formatInput(input) {
+            let value = input.value.replace(/,/g, '');
+            if (!isNaN(value) && value !== "") {
+                input.value = Number(value).toLocaleString();
+            }
+        }
+
+        // 엔터키 처리
+        inputField.addEventListener("keypress", function(event) {
+            if (event.key === "Enter") {
+                initAudioAndStart();
+            }
+        });
+
+        // 단축키 H
+        document.addEventListener('keydown', function(event) {
+            if (event.key.toLowerCase() === 'h' && document.activeElement !== inputField) {
+                controlPanel.classList.toggle('hidden');
+                // 마우스 커서도 같이 토글
+                if(controlPanel.classList.contains('hidden')) {
+                    document.body.classList.remove('show-cursor');
+                    document.body.style.cursor = 'none';
+                } else {
+                    document.body.classList.add('show-cursor');
+                    document.body.style.cursor = 'default';
+                }
+            }
+        });
+
+        // 오디오 초기화 및 시작 (브라우저 정책상 사용자 제스처 필요)
+        function initAudioAndStart() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            startRolling();
+        }
+
+        // 짧은 '틱' 소리 생성 (숫자 올라갈 때)
+        function playTickSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'triangle'; // 뾰족한 파형 (기계음 느낌)
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime); // 800Hz
+            osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.05); // 피치 상승
+
+            gainNode.gain.setValueAtTime(0.05, audioCtx.currentTime); // 볼륨 (작게)
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.05);
+        }
+
+        // 완료 '딩~' 소리 생성
+        function playFinishSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'sine'; // 부드러운 파형
+            osc.frequency.setValueAtTime(500, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1); // 띵~ 효과
+
+            // 잔향(Reverb) 느낌을 위한 긴 Decay
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.5);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 1.5);
+        }
+
+        function startRolling() {
+            const inputValue = document.getElementById('targetNumber').value.replace(/,/g, '');
+            if (inputValue === "") return;
+
+            const targetValue = parseInt(inputValue, 10);
+            const startValue = currentDisplayValue;
+            
+            // 숫자가 줄어드는 경우엔 소리만 다르게 하거나 무시 (현재는 증가 로직 기준)
+            if (targetValue === startValue) return;
+
+            const duration = 3000; // 3초 동안 진행
+            const startTime = performance.now();
+            let lastSoundTime = 0;
+
+            requestAnimationFrame(function animate(currentTime) {
+                let timeFraction = (currentTime - startTime) / duration;
+                if (timeFraction > 1) timeFraction = 1;
+
+                // Easing: Ease Out Quart (빠르게 시작해서 천천히 끝남)
+                const progress = 1 - Math.pow(1 - timeFraction, 4);
+                const currentValue = Math.floor(startValue + (targetValue - startValue) * progress);
+
+                counterElement.textContent = currentValue.toLocaleString();
+
+                // 사운드 재생 로직 (너무 자주 재생되지 않도록 제어)
+                // 애니메이션이 끝에 다다를수록 소리 간격이 넓어지면 더 리얼함
+                // 여기서는 40ms(0.04초)마다 한번씩 소리 재생
+                if (currentTime - lastSoundTime > 40 && timeFraction < 0.98) { 
+                    playTickSound();
+                    lastSoundTime = currentTime;
+                }
+
+                if (timeFraction < 1) {
+                    requestAnimationFrame(animate);
+                } else {
+                    currentDisplayValue = targetValue;
+                    counterElement.textContent = targetValue.toLocaleString();
+                    playFinishSound(); // 끝날 때 '띵!'
+                }
+            });
+        }
+    </script>
+</body>
+</html>
